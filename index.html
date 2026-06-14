@@ -22,10 +22,12 @@
   .stat .v{font-weight:900;font-size:15px;line-height:1;}
   .stat .k{font-size:8px;letter-spacing:1px;opacity:.6;text-transform:uppercase;}
   .stat.age .v{background:linear-gradient(180deg,#ffe6b0,#d89a44);-webkit-background-clip:text;background-clip:text;color:transparent;font-size:13px;}
-  .stat.sup .v{color:#ffd86a;}
   .stat.ppl .v{color:#9fe6a8;}
+  .resrow{position:absolute;top:calc(54px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:flex;gap:7px;}
+  .rchip{background:rgba(18,13,9,.82);border:1px solid rgba(255,255,255,.12);border-radius:9px;padding:3px 9px;font-weight:800;font-size:13px;display:flex;gap:4px;align-items:center;box-shadow:0 2px 6px rgba(0,0,0,.4);}
+  .rchip b{min-width:13px;text-align:left;}
   /* base hp bar */
-  .hpwrap{position:absolute;top:calc(58px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:min(70vw,320px);}
+  .hpwrap{position:absolute;top:calc(90px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:min(70vw,320px);}
   .hplab{text-align:center;font-size:9px;letter-spacing:2px;opacity:.7;margin-bottom:2px;font-weight:800;}
   .hpbar{height:13px;border-radius:7px;background:rgba(8,6,4,.7);border:1px solid rgba(255,255,255,.14);overflow:hidden;position:relative;}
   .hpbar i{position:absolute;inset:0;background:linear-gradient(90deg,#e0473e,#ff8a5e);border-radius:7px;transition:width .15s;}
@@ -72,9 +74,13 @@
   <div class="top"><div class="topin">
     <div class="stat age"><span class="v" id="sAge">Stone Age</span><span class="k">Age</span></div>
     <div class="stat"><span class="v" id="sWave">1</span><span class="k">Wave</span></div>
-    <div class="stat sup"><span class="v" id="sSup">120</span><span class="k">🪙 Supplies</span></div>
     <div class="stat ppl"><span class="v" id="sPpl">3/3</span><span class="k">👥 People</span></div>
   </div></div>
+  <div class="resrow">
+    <div class="rchip"><span id="rcPi">🪨</span><b id="rcP">80</b></div>
+    <div class="rchip"><span id="rcSi">🪵</span><b id="rcS">60</b></div>
+    <div class="rchip"><span id="rcTi">🍖</span><b id="rcT">30</b></div>
+  </div>
   <div class="hpwrap"><div class="hplab">⛨ THE BULWARK</div><div class="hpbar"><i id="hpFill"></i><b id="hpTxt">1000 / 1000</b></div></div>
   <div class="acts">
     <button class="ab" id="bRecruit"><span class="ico">👤</span><span>Recruit</span><span class="c" id="cRecruit">🪙60</span></button>
@@ -105,25 +111,36 @@ function SY(y){return H*0.5 + y*ZOOM*TILT;}
 function S2W(px,py){return {x:(px-W/2)/ZOOM, y:(py-H*0.5)/(ZOOM*TILT)};}
 
 //----- data -----
+// materials — each age drops & spends its OWN set (caveman: rocks/sticks/food → later: coin, bolts, tape…)
+const MAT={
+  rock:{ico:'🪨',n:'Rock'}, stick:{ico:'🪵',n:'Stick'}, food:{ico:'🍖',n:'Food'},
+  ore:{ico:'🔶',n:'Ore'},   timber:{ico:'🪵',n:'Timber'}, coin:{ico:'🪙',n:'Coin'},
+  iron:{ico:'⛓️',n:'Iron'}, coal:{ico:'🪨',n:'Coal'},
+  scrap:{ico:'🔧',n:'Scrap'}, bolt:{ico:'🔩',n:'Bolts'}, tape:{ico:'🩹',n:'Tape'},
+};
 const AGES=[
-  {name:'Stone Age',  adv:300,  ring:'#6b513a', keep:'#7a5a3a', flag:'#b5483a', em:1.00},
-  {name:'Bronze Age', adv:850,  ring:'#7d6a3a', keep:'#9a7b3e', flag:'#c98a3a', em:1.45},
-  {name:'Iron Age',   adv:2200, ring:'#5d6168', keep:'#7a828b', flag:'#9aa6b2', em:2.05},
-  {name:'Steel Age',  adv:Infinity, ring:'#7f8893', keep:'#9aa6b2', flag:'#dfe6ec', em:2.9},
+  {name:'Stone Age',  mats:['rock','stick','food'], adv:{p:140,s:120,t:70},  ring:'#6b513a', keep:'#7a5a3a', flag:'#b5483a', em:1.00},
+  {name:'Bronze Age', mats:['ore','timber','coin'], adv:{p:260,s:210,t:140}, ring:'#7d6a3a', keep:'#9a7b3e', flag:'#c98a3a', em:1.45},
+  {name:'Iron Age',   mats:['iron','coal','coin'],  adv:{p:460,s:360,t:240}, ring:'#5d6168', keep:'#7a828b', flag:'#9aa6b2', em:2.05},
+  {name:'Modern Age', mats:['scrap','bolt','tape'], adv:null,                ring:'#7f8893', keep:'#9aa6b2', flag:'#dfe6ec', em:2.9},
 ];
+const ROLE={p:0,s:1,t:2};
+function rico(k){return MAT[AGES[G.age].mats[ROLE[k]]].ico;}
+function rnm(k){return MAT[AGES[G.age].mats[ROLE[k]]].n;}
+// weapon costs are material BUNDLES (p=primary, s=secondary). Numbers stay age-agnostic.
 const WEAPONS={
-  rock:  {name:'Rock Thrower', sub:'slow · cheap',      age:0, ico:'🪨', cost:25,  range:78,  rate:1.15, dmg:9,  proj:'rock'},
-  spear: {name:'Spear Chucker',sub:'long reach',        age:0, ico:'🦴', cost:45,  range:104, rate:1.5,  dmg:18, proj:'spear'},
-  bow:   {name:'Archer Nest',  sub:'fast volleys',      age:1, ico:'🏹', cost:75,  range:120, rate:0.65, dmg:15, proj:'arrow'},
-  axe:   {name:'Axe Throwers', sub:'heavy hits',        age:1, ico:'🪓', cost:95,  range:92,  rate:1.0,  dmg:34, proj:'axe'},
-  cross: {name:'Crossbow Tower',sub:'piercing',         age:2, ico:'🎯', cost:150, range:140, rate:0.5,  dmg:30, proj:'bolt'},
-  cata:  {name:'Catapult',     sub:'splash damage',     age:2, ico:'💥', cost:210, range:130, rate:2.3,  dmg:64, aoe:30, proj:'boulder'},
+  rock:  {name:'Rock Thrower', sub:'slow · cheap',  age:0, ico:'🪨', cost:{p:20,s:12},  range:78,  rate:1.15, dmg:9,  proj:'rock'},
+  spear: {name:'Spear Chucker',sub:'long reach',    age:0, ico:'🦴', cost:{p:30,s:24},  range:104, rate:1.5,  dmg:18, proj:'spear'},
+  bow:   {name:'Archer Nest',  sub:'fast volleys',  age:1, ico:'🏹', cost:{p:50,s:40},  range:120, rate:0.65, dmg:15, proj:'arrow'},
+  axe:   {name:'Axe Throwers', sub:'heavy hits',    age:1, ico:'🪓', cost:{p:70,s:50},  range:92,  rate:1.0,  dmg:34, proj:'axe'},
+  cross: {name:'Crossbow Tower',sub:'piercing',     age:2, ico:'🎯', cost:{p:110,s:80}, range:140, rate:0.5,  dmg:30, proj:'bolt'},
+  cata:  {name:'Catapult',     sub:'splash damage', age:2, ico:'💥', cost:{p:150,s:120},range:130, rate:2.3,  dmg:64, aoe:30, proj:'boulder'},
 };
 const WORDER=['rock','spear','bow','axe','cross','cata'];
 
 //----- state -----
 const base={x:0,y:0,r:26,hp:1000,max:1000};
-const G={age:0,wave:1,sup:120,people:3,peopleMax:3,over:false,recruitCost:60,repairCost:40};
+const G={age:0,wave:1,res:{p:80,s:60,t:30},people:3,peopleMax:3,over:false,recruitCost:{t:25},repairCost:{t:20}};
 const SLOTS=[];                       // perimeter weapon mounts
 (function(){const n=8,rr=44;for(let i=0;i<n;i++){const a=-Math.PI/2+i/n*TAU;SLOTS.push({x:Math.cos(a)*rr,y:Math.sin(a)*rr*0.9,a,w:null});}})();
 const enemies=[],shots=[],crates=[],envoys=[],fx=[];
@@ -137,8 +154,7 @@ function spawnEnemy(boss){
   const hp=(boss?420+G.wave*70:waveEnemyHP())*(boss?1:1);
   add(enemies,{x:Math.cos(a)*R,y:Math.sin(a)*R,hp,max:hp,
     sp:boss?13:24+rng()*8, r:boss?16:8+rng()*2, dmg:boss?55:9+G.wave*0.6,
-    atk:0, wob:rng()*TAU, boss:!!boss, beast:rng()<0.3,
-    drop:boss?120+G.wave*8:6+Math.floor(G.wave*0.7)+ (rng()*4|0)});
+    atk:0, wob:rng()*TAU, boss:!!boss, beast:rng()<0.3});
 }
 function tickWaves(dt){
   if(G.over)return;
@@ -183,8 +199,10 @@ function updateShots(dt){
 }
 function hit(e,dmg){e.hp-=dmg;if(e.hp<=0)killEnemy(e);}
 function killEnemy(e){const i=enemies.indexOf(e);if(i<0)return;enemies.splice(i,1);
-  // drop spoils where it fell
-  add(crates,{x:e.x,y:e.y,sup:e.drop,life:e.boss?22:13,max:e.boss?22:13,boss:e.boss,claimed:false,bob:rng()*TAU});
+  // drop a cache of materials where it fell
+  const w=G.wave,m=e.boss?9:1;
+  const loot={p:Math.round((5+w*0.6)*m)+(rng()*3|0), s:Math.round((3+w*0.45)*m)+(rng()*2|0), t:Math.round((1.5+w*0.3)*m)+(rng()*1.5|0)};
+  add(crates,{x:e.x,y:e.y,loot,life:e.boss?22:13,max:e.boss?22:13,boss:e.boss,claimed:false,bob:rng()*TAU});
   spark(e.x,e.y,e.boss?'#ffd86a':'#ff9a6a',e.boss?16:8);
   if(e.boss)banner('BOSS DOWN','grab the cache — fast!');
 }
@@ -216,11 +234,11 @@ function updateEnvoys(dt){
       // crate gone (despawned) -> head home empty
       if(!crates.includes(v.crate)){v.state='back';continue;}
       const dx=v.crate.x-v.x,dy=v.crate.y-v.y,d=Math.hypot(dx,dy);
-      if(d<6){v.carry=v.crate.sup;v.collected=true;const ci=crates.indexOf(v.crate);if(ci>=0)crates.splice(ci,1);v.state='back';floatTxt(v.x,v.y,'got it!','#9fe6a8');}
+      if(d<6){v.loot=v.crate.loot;v.carry=true;v.collected=true;const ci=crates.indexOf(v.crate);if(ci>=0)crates.splice(ci,1);v.state='back';floatTxt(v.x,v.y,'got it!','#9fe6a8');}
       else{v.x+=dx/d*spd*dt;v.y+=dy/d*spd*dt;}
     } else { // back to base
       const dx=0-v.x,dy=base.r-v.y,d=Math.hypot(dx,dy);
-      if(d<6){G.people++;if(v.carry){G.sup+=v.carry;floatTxt(0,-base.r-6,'+'+v.carry+'🪙','#ffd86a');}envoys.splice(i,1);syncHUD();}
+      if(d<6){G.people++;if(v.loot){gain(v.loot);floatTxt(0,-base.r-6,costStr(v.loot),'#ffd86a');}envoys.splice(i,1);syncHUD();}
       else{v.x+=dx/d*spd*dt;v.y+=dy/d*spd*dt;}
     }
   }
@@ -230,14 +248,17 @@ function updateCrates(dt){
 }
 
 //----- economy / build -----
-function afford(n){return G.sup>=n;}
-function buildWeapon(s,type){const def=WEAPONS[type];if(def.age>G.age)return toast('Unlock in a later age',true);if(!afford(def.cost))return toast('Not enough supplies',true);G.sup-=def.cost;s.w={type,lvl:0,cd:0,aim:s.a};spark(s.x,s.y,'#9fe6a8',8);toast(def.name+' built');closePop();syncHUD();}
-function upgCost(s){return Math.round(WEAPONS[s.w.type].cost*0.8*Math.pow(1.6,s.w.lvl+1));}
-function upgradeWeapon(s){const c=upgCost(s);if(!afford(c))return toast('Not enough supplies',true);G.sup-=c;s.w.lvl++;spark(s.x,s.y,'#ffd86a',9);toast(WEAPONS[s.w.type].name+' Lv'+(s.w.lvl+1));openSlotPopup(s,_lastPop.px,_lastPop.py);syncHUD();}
-function sellWeapon(s){const def=WEAPONS[s.w.type];const ref=Math.round(def.cost*0.5*(1+s.w.lvl*0.3));G.sup+=ref;s.w=null;toast('Sold (+'+ref+'🪙)');closePop();syncHUD();}
-function recruit(){if(!afford(G.recruitCost))return toast('Not enough supplies',true);G.sup-=G.recruitCost;G.peopleMax++;G.people++;G.recruitCost=Math.round(G.recruitCost*1.5);toast('Recruited a survivor');syncHUD();}
-function repair(){if(base.hp>=base.max)return toast('Bulwark is full',true);if(!afford(G.repairCost))return toast('Not enough supplies',true);G.sup-=G.repairCost;base.hp=Math.min(base.max,base.hp+250);spark(0,-base.r,'#9fd8ff',10);toast('Bulwark reinforced +250');syncHUD();}
-function advanceAge(){const cost=AGES[G.age].adv;if(!isFinite(cost))return toast('Max age reached',true);if(!afford(cost))return toast('Need '+cost+'🪙 to advance',true);G.sup-=cost;G.age++;base.max+=600;base.hp+=600;banner(AGES[G.age].name.toUpperCase(),'new weapons unlocked');spark(0,0,'#ffe6b0',26);syncHUD();}
+function afford(c){for(const k in c)if((G.res[k]||0)<(c[k]||0))return false;return true;}
+function pay(c){for(const k in c)G.res[k]=(G.res[k]||0)-(c[k]||0);}
+function gain(c){for(const k in c)G.res[k]=(G.res[k]||0)+(c[k]||0);}
+function costStr(c){return Object.keys(c).filter(k=>c[k]).map(k=>rico(k)+c[k]).join(' ');}
+function buildWeapon(s,type){const def=WEAPONS[type];if(def.age>G.age)return toast('Unlock in a later age',true);if(!afford(def.cost))return toast('Need '+costStr(def.cost),true);pay(def.cost);s.w={type,lvl:0,cd:0,aim:s.a};spark(s.x,s.y,'#9fe6a8',8);toast(def.name+' built');closePop();syncHUD();}
+function upgCost(s){const c=WEAPONS[s.w.type].cost;return {p:Math.round(c.p*0.9*Math.pow(1.55,s.w.lvl+1)), s:Math.round(c.s*0.7*Math.pow(1.5,s.w.lvl+1))};}
+function upgradeWeapon(s){const c=upgCost(s);if(!afford(c))return toast('Need '+costStr(c),true);pay(c);s.w.lvl++;spark(s.x,s.y,'#ffd86a',9);toast(WEAPONS[s.w.type].name+' Lv'+(s.w.lvl+1));openSlotPopup(s,_lastPop.px,_lastPop.py);syncHUD();}
+function sellWeapon(s){const def=WEAPONS[s.w.type];const ref={p:Math.round(def.cost.p*0.5*(1+s.w.lvl*0.3))};gain(ref);s.w=null;toast('Salvaged '+costStr(ref));closePop();syncHUD();}
+function recruit(){if(!afford(G.recruitCost))return toast('Need '+costStr(G.recruitCost),true);pay(G.recruitCost);G.peopleMax++;G.people++;G.recruitCost={t:Math.round(G.recruitCost.t*1.5)};toast('Recruited a survivor');syncHUD();}
+function repair(){if(base.hp>=base.max)return toast('Bulwark is full',true);if(!afford(G.repairCost))return toast('Need '+costStr(G.repairCost),true);pay(G.repairCost);base.hp=Math.min(base.max,base.hp+250);spark(0,-base.r,'#9fd8ff',10);toast('Bulwark reinforced +250');syncHUD();}
+function advanceAge(){const cost=AGES[G.age].adv;if(!cost)return toast('Max age reached',true);if(!afford(cost))return toast('Need '+costStr(cost),true);G.age++;G.res={p:20,s:15,t:10};base.max+=600;base.hp+=600;banner(AGES[G.age].name.toUpperCase(),'new materials & weapons');spark(0,0,'#ffe6b0',26);syncHUD();}
 
 //================================================================
 //  RENDER
@@ -302,7 +323,7 @@ function drawCrate(c,t){const x=SX(c.x),gy=SY(c.y),R=(c.boss?9:6)*ZOOM,bob=Math.
   const pl=0.5+0.5*Math.sin(t*5);ctx.strokeStyle=`rgba(255,216,106,${0.25+pl*0.4})`;ctx.lineWidth=2;ctx.beginPath();ctx.ellipse(x,gy,R*1.5,R*1.5*TILT,0,0,7);ctx.stroke();
   const y=gy-R-bob;ctx.fillStyle=c.boss?'#caa14a':'#9c6f3c';ctx.fillRect(x-R,y-R,R*2,R*2);ctx.strokeStyle='#3a2410';ctx.lineWidth=2;ctx.strokeRect(x-R,y-R,R*2,R*2);
   ctx.beginPath();ctx.moveTo(x-R,y);ctx.lineTo(x+R,y);ctx.moveTo(x,y-R);ctx.lineTo(x,y+R);ctx.stroke();
-  ctx.fillStyle='#ffd86a';ctx.font=`900 ${8+R*0.2}px system-ui`;ctx.textAlign='center';ctx.fillText('🪙'+c.sup,x,gy-R*2.2-bob);
+  ctx.fillStyle='#ffe6b0';ctx.font=`900 ${7+R*0.16}px system-ui`;ctx.textAlign='center';ctx.fillText(costStr(c.loot),x,gy-R*2.2-bob);
   // life ring (despawn timer)
   ctx.strokeStyle='rgba(255,120,90,0.85)';ctx.lineWidth=2.4;ctx.beginPath();ctx.arc(x,gy,R*1.9,-Math.PI/2,-Math.PI/2+TAU*(c.life/c.max));ctx.stroke();ctx.textAlign='left';
 }
@@ -350,17 +371,19 @@ function render(t){
 function syncHUD(){
   document.getElementById('sAge').textContent=AGES[G.age].name;
   document.getElementById('sWave').textContent=G.wave;
-  document.getElementById('sSup').textContent=Math.floor(G.sup);
   document.getElementById('sPpl').textContent=G.people+'/'+G.peopleMax;
+  document.getElementById('rcPi').textContent=rico('p');document.getElementById('rcP').textContent=Math.floor(G.res.p);
+  document.getElementById('rcSi').textContent=rico('s');document.getElementById('rcS').textContent=Math.floor(G.res.s);
+  document.getElementById('rcTi').textContent=rico('t');document.getElementById('rcT').textContent=Math.floor(G.res.t);
   document.getElementById('hpFill').style.width=Math.max(0,base.hp/base.max*100)+'%';
   document.getElementById('hpTxt').textContent=Math.max(0,Math.round(base.hp))+' / '+base.max;
-  document.getElementById('cRecruit').textContent='🪙'+G.recruitCost;
-  document.getElementById('cRepair').textContent='🪙'+G.repairCost;
+  document.getElementById('cRecruit').textContent=costStr(G.recruitCost);
+  document.getElementById('cRepair').textContent=costStr(G.repairCost);
   const adv=AGES[G.age].adv;const ab=document.getElementById('bAdvance');
-  if(isFinite(adv)){document.getElementById('cAdvance').textContent='🪙'+adv;ab.disabled=G.sup<adv;ab.classList.toggle('flash',G.sup>=adv);}
+  if(adv){document.getElementById('cAdvance').textContent=costStr(adv);ab.disabled=!afford(adv);ab.classList.toggle('flash',afford(adv));}
   else{document.getElementById('cAdvance').textContent='MAX';ab.disabled=true;ab.classList.remove('flash');}
-  document.getElementById('bRecruit').disabled=G.sup<G.recruitCost||G.people>=G.peopleMax+99;
-  document.getElementById('bRepair').disabled=G.sup<G.repairCost||base.hp>=base.max;
+  document.getElementById('bRecruit').disabled=!afford(G.recruitCost);
+  document.getElementById('bRepair').disabled=!afford(G.repairCost)||base.hp>=base.max;
 }
 let _lastPop={px:0,py:0};
 const pop=document.getElementById('pop');
@@ -370,15 +393,15 @@ function openSlotPopup(s,px,py){_lastPop={px,py};pop.innerHTML='';pop.dataset.sl
   if(!s.w){h.textContent='Build defense';pop.appendChild(h);
     for(const k of WORDER){const def=WEAPONS[k];const locked=def.age>G.age,cant=locked||!afford(def.cost);
       const row=document.createElement('div');row.className='row'+(cant?' cant':'');
-      row.innerHTML=`<div class="ic">${def.ico}</div><div class="nm">${def.name}<small>${locked?'🔒 '+AGES[def.age].name:def.sub}</small></div><div class="pr">🪙${def.cost}</div>`;
+      row.innerHTML=`<div class="ic">${def.ico}</div><div class="nm">${def.name}<small>${locked?'🔒 '+AGES[def.age].name:def.sub}</small></div><div class="pr">${costStr(def.cost)}</div>`;
       if(!cant)row.onclick=()=>buildWeapon(s,k);pop.appendChild(row);}
   } else {const def=WEAPONS[s.w.type];h.textContent=def.name+' · Lv'+(s.w.lvl+1);pop.appendChild(h);
     const c=upgCost(s),cant=!afford(c);
     const up=document.createElement('div');up.className='row'+(cant?' cant':'');
-    up.innerHTML=`<div class="ic">⬆️</div><div class="nm">Upgrade<small>+dmg · +range · faster</small></div><div class="pr">🪙${c}</div>`;
+    up.innerHTML=`<div class="ic">⬆️</div><div class="nm">Upgrade<small>+dmg · +range · faster</small></div><div class="pr">${costStr(c)}</div>`;
     if(!cant)up.onclick=()=>upgradeWeapon(s);pop.appendChild(up);
     const sell=document.createElement('div');sell.className='row sell';
-    sell.innerHTML=`<div class="ic">♻️</div><div class="nm">Sell</div><div class="pr">+🪙${Math.round(def.cost*0.5*(1+s.w.lvl*0.3))}</div>`;
+    sell.innerHTML=`<div class="ic">♻️</div><div class="nm">Salvage</div><div class="pr">+${costStr({p:Math.round(def.cost.p*0.5*(1+s.w.lvl*0.3))})}</div>`;
     sell.onclick=()=>sellWeapon(s);pop.appendChild(sell);
   }
   pop.style.display='flex';pop.style.left=Math.max(120,Math.min(W-120,px))+'px';pop.style.top=Math.max(120,py-12)+'px';
@@ -420,7 +443,7 @@ resize();window.addEventListener('resize',resize);
 SLOTS[0].w={type:'rock',lvl:0,cd:0,aim:SLOTS[0].a};  // start with one defense
 SLOTS[4].w={type:'rock',lvl:0,cd:0,aim:SLOTS[4].a};
 syncHUD();
-if(new URLSearchParams(location.search).has('test')){G.wave=6;G.sup=900;for(let i=0;i<10;i++)spawnEnemy(false);spawnEnemy(true);enemies.forEach(e=>{const a=rng()*TAU,d=base.r+12+rng()*70;e.x=Math.cos(a)*d;e.y=Math.sin(a)*d;});add(crates,{x:60,y:-40,sup:24,life:11,max:13,boss:false,claimed:false,bob:0});add(crates,{x:-70,y:50,sup:90,life:18,max:22,boss:true,claimed:false,bob:1});add(envoys,{x:20,y:base.r,tx:60,ty:-40,crate:crates[0],state:'out',hp:22,max:30,carry:0,wob:0});}
+if(new URLSearchParams(location.search).has('test')){G.wave=6;G.res={p:300,s:300,t:200};for(let i=0;i<10;i++)spawnEnemy(false);spawnEnemy(true);enemies.forEach(e=>{const a=rng()*TAU,d=base.r+12+rng()*70;e.x=Math.cos(a)*d;e.y=Math.sin(a)*d;});add(crates,{x:60,y:-40,loot:{p:9,s:6,t:3},life:11,max:13,boss:false,claimed:false,bob:0});add(crates,{x:-70,y:50,loot:{p:80,s:55,t:30},life:18,max:22,boss:true,claimed:false,bob:1});add(envoys,{x:20,y:base.r,tx:60,ty:-40,crate:crates[0],state:'out',hp:22,max:30,carry:false,wob:0});}
 function bootDone(){const l=document.getElementById('load');l.style.opacity='0';setTimeout(()=>l.style.display='none',500);banner('WAVE 1','defend the Bulwark');requestAnimationFrame(loop);}
 setTimeout(bootDone,400);
 window.__ready=true;
