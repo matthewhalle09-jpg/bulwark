@@ -59,6 +59,10 @@
   #banner.show{opacity:1;}
   #banner .big{font-size:30px;font-weight:900;letter-spacing:4px;text-shadow:0 2px 14px rgba(0,0,0,.8);background:linear-gradient(180deg,#fff,#e0902f);-webkit-background-clip:text;background-clip:text;color:transparent;}
   #banner .sm{font-size:13px;opacity:.85;letter-spacing:2px;margin-top:2px;}
+  #status{position:absolute;top:calc(118px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);background:rgba(18,13,9,.82);border:1px solid rgba(255,255,255,.14);border-radius:20px;padding:5px 16px;font-weight:800;font-size:13px;letter-spacing:.5px;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.4);}
+  #status.wave{border-color:#c98a3a;color:#ffd9a0;}
+  #beginWave{position:fixed;left:50%;bottom:calc(78px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:12;pointer-events:auto;border:none;border-radius:14px;padding:11px 24px;font-weight:900;font-size:14px;letter-spacing:1px;color:#241600;background:linear-gradient(180deg,#ffd06a,#e0902f);box-shadow:0 4px 16px rgba(0,0,0,.5);animation:fl 1.1s ease-in-out infinite;}
+  #beginWave.hidden{display:none;}
   .brand{position:fixed;bottom:calc(70px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);font-weight:900;letter-spacing:5px;font-size:10px;opacity:.18;z-index:9;pointer-events:none;}
   #over{position:fixed;inset:0;z-index:25;display:none;align-items:center;justify-content:center;flex-direction:column;gap:14px;background:rgba(8,5,3,.85);backdrop-filter:blur(4px);}
   #over h1{font-size:34px;font-weight:900;letter-spacing:4px;background:linear-gradient(180deg,#ff8a5e,#b5483a);-webkit-background-clip:text;background-clip:text;color:transparent;}
@@ -85,8 +89,10 @@
   <div class="acts">
     <button class="ab" id="bRecruit"><span class="ico">👤</span><span>Recruit</span><span class="c" id="cRecruit">🪙60</span></button>
     <button class="ab" id="bRepair"><span class="ico">🔧</span><span>Repair</span><span class="c" id="cRepair">🪙40</span></button>
-    <button class="ab adv" id="bAdvance"><span class="ico">⏫</span><span>Next Age</span><span class="c" id="cAdvance">🪙300</span></button>
+    <button class="ab adv" id="bAdvance"><span class="ico">⏫</span><span>Next Age</span><span class="c" id="cAdvance">🪨140</span></button>
   </div>
+  <div id="status">⏳ PREPARE · 0:30</div>
+  <button id="beginWave">⚔ BEGIN WAVE</button>
 </div>
 <div id="pop"></div>
 <div id="toast"></div>
@@ -104,7 +110,8 @@ let W=0,H=0,DPR=Math.min(2,window.devicePixelRatio||1),ZOOM=1;
 function resize(){W=innerWidth;H=innerHeight;cv.width=W*DPR;cv.height=H*DPR;cv.style.width=W+'px';cv.style.height=H+'px';ctx.setTransform(DPR,0,0,DPR,0,0);ZOOM=Math.min(W,H)/2/ARENA*0.96;}
 function mkrng(s){s=s%2147483647;if(s<=0)s+=2147483646;return ()=>(s=s*48271%2147483647)/2147483647;}
 const rng=mkrng(20260614);
-const TAU=Math.PI*2, ARENA=210, TILT=0.74;
+const TAU=Math.PI*2, ARENA=175, TILT=0.84, FORT=52;
+const GATE={x:0,y:FORT};
 // semi-top-down projection, base fixed at screen center
 function SX(x){return W/2 + x*ZOOM;}
 function SY(y){return H*0.5 + y*ZOOM*TILT;}
@@ -139,34 +146,32 @@ const WEAPONS={
 const WORDER=['rock','spear','bow','axe','cross','cata'];
 
 //----- state -----
-const base={x:0,y:0,r:26,hp:1000,max:1000};
+const base={x:0,y:0,r:FORT,hp:1000,max:1000};
 const G={age:0,wave:1,res:{p:80,s:60,t:30},people:3,peopleMax:3,over:false,recruitCost:{t:25},repairCost:{t:20}};
-const SLOTS=[];                       // perimeter weapon mounts
-(function(){const n=8,rr=44;for(let i=0;i<n;i++){const a=-Math.PI/2+i/n*TAU;SLOTS.push({x:Math.cos(a)*rr,y:Math.sin(a)*rr*0.9,a,w:null});}})();
+const SLOTS=[];                       // rampart weapon mounts (4 corners + N/E/W; S is the gate)
+[[-1,-1],[1,-1],[1,1],[-1,1],[0,-1],[1,0],[-1,0]].forEach(c=>{const x=c[0]*FORT,y=c[1]*FORT;SLOTS.push({x,y,a:Math.atan2(y,x),w:null});});
 const enemies=[],shots=[],crates=[],envoys=[],fx=[];
 function add(a,o){a.push(o);return o;}
 
-//----- waves -----
-let waveT=0, spawnGap=1.4, sinceSpawn=0, bossPending=false;
+//----- waves (PREP phase ⇄ WAVE phase) -----
+let phase='prep', prepT=30, toSpawn=0, spawned=0, sinceSpawn=0, hasBoss=false;
+const PREP=120;                       // seconds to build between waves (Begin Wave to skip)
 function waveEnemyHP(){return (16+G.wave*5)*AGES[G.age].em;}
 function spawnEnemy(boss){
   const a=rng()*TAU, R=ARENA+18;
-  const hp=(boss?420+G.wave*70:waveEnemyHP())*(boss?1:1);
+  const hp=boss?420+G.wave*70:waveEnemyHP();
   add(enemies,{x:Math.cos(a)*R,y:Math.sin(a)*R,hp,max:hp,
-    sp:boss?13:24+rng()*8, r:boss?16:8+rng()*2, dmg:boss?55:9+G.wave*0.6,
+    sp:boss?11:15+rng()*5, r:boss?16:8+rng()*2, dmg:boss?55:9+G.wave*0.6,
     atk:0, wob:rng()*TAU, boss:!!boss, beast:rng()<0.3});
 }
+function startWave(){if(phase==='wave'||G.over)return;phase='wave';toSpawn=6+G.wave*3;spawned=0;sinceSpawn=0;hasBoss=(G.wave%5===0);banner('WAVE '+G.wave,hasBoss?'⚠ a BOSS marches':'hold the walls');syncHUD();}
+function endWave(){phase='prep';prepT=PREP;G.wave++;banner('WAVE CLEARED','prepare · build · upgrade');syncHUD();}
 function tickWaves(dt){
   if(G.over)return;
-  waveT+=dt; sinceSpawn+=dt;
-  // continuous spawn; cadence tightens with wave, eases with age step
-  const gap=Math.max(0.32, spawnGap - G.wave*0.025);
-  if(sinceSpawn>=gap){sinceSpawn=0;spawnEnemy(false);}
-  // wave advances on a timer (never pauses) — every ~16s
-  if(waveT>=16){waveT=0;G.wave++;banner('WAVE '+G.wave, G.wave%5===0?'⚠ a BOSS approaches':'they keep coming');
-    if(G.wave%5===0){for(let i=0;i<1;i++)spawnEnemy(true);}
-    if(G.wave%3===0)for(let i=0;i<2+G.wave/3;i++)setTimeout(()=>!G.over&&spawnEnemy(false),i*120);
-  }
+  if(phase==='prep'){prepT-=dt;if(prepT<=0)startWave();return;}
+  sinceSpawn+=dt;const gap=Math.max(0.7,1.5-G.wave*0.02);
+  if(spawned<toSpawn&&sinceSpawn>=gap){sinceSpawn=0;spawnEnemy(hasBoss&&spawned===toSpawn-1);spawned++;}
+  if(spawned>=toSpawn&&enemies.length===0)endWave();
 }
 
 //----- combat -----
@@ -208,9 +213,9 @@ function killEnemy(e){const i=enemies.indexOf(e);if(i<0)return;enemies.splice(i,
 }
 function updateEnemies(dt){
   for(let i=enemies.length-1;i>=0;i--){const e=enemies[i];
-    const d=Math.hypot(e.x,e.y);
-    if(d>base.r+e.r+1){const a=Math.atan2(-e.y,-e.x);e.x+=Math.cos(a)*e.sp*dt;e.y+=Math.sin(a)*e.sp*dt;}
-    else{e.atk-=dt;if(e.atk<=0){e.atk=0.7;base.hp-=e.dmg;floatTxt(0,-base.r,'-'+Math.round(e.dmg),'#ff7a6a');shakeAdd(Math.min(7,e.dmg*0.15));if(base.hp<=0)gameOver();}}
+    const cd=Math.max(Math.abs(e.x),Math.abs(e.y)); // chebyshev dist to the square wall
+    if(cd>FORT+e.r){const a=Math.atan2(-e.y,-e.x);e.x+=Math.cos(a)*e.sp*dt;e.y+=Math.sin(a)*e.sp*dt;}
+    else{e.atk-=dt;if(e.atk<=0){e.atk=0.7;base.hp-=e.dmg;floatTxt(e.x,e.y-8,'-'+Math.round(e.dmg),'#ff7a6a');shakeAdd(Math.min(7,e.dmg*0.15));if(base.hp<=0)gameOver();}}
     // also chew on any envoy nearby
     for(const v of envoys){if(!v.dead&&(v.x-e.x)**2+(v.y-e.y)**2<(e.r+7)**2){v.hp-=e.dmg*1.4*dt;if(v.hp<=0)envoyDies(v);}}
   }
@@ -222,7 +227,7 @@ function sendEnvoy(c){
   if(c.claimed)return;
   if(!idlePerson())return toast('No free people — Recruit first',true);
   G.people--; c.claimed=true;
-  add(envoys,{x:0,y:base.r,tx:c.x,ty:c.y,crate:c,state:'out',hp:30,max:30,carry:0,wob:rng()*TAU});
+  add(envoys,{x:GATE.x,y:GATE.y,tx:c.x,ty:c.y,crate:c,state:'out',hp:30,max:30,carry:0,wob:rng()*TAU});
   syncHUD();
 }
 function envoyDies(v){v.dead=true;if(v.crate&&!v.collected)v.crate.claimed=false;floatTxt(v.x,v.y,'✕ lost','#ff6a5a');spark(v.x,v.y,'#ff5a4a',9);}
@@ -237,13 +242,14 @@ function updateEnvoys(dt){
       if(d<6){v.loot=v.crate.loot;v.carry=true;v.collected=true;const ci=crates.indexOf(v.crate);if(ci>=0)crates.splice(ci,1);v.state='back';floatTxt(v.x,v.y,'got it!','#9fe6a8');}
       else{v.x+=dx/d*spd*dt;v.y+=dy/d*spd*dt;}
     } else { // back to base
-      const dx=0-v.x,dy=base.r-v.y,d=Math.hypot(dx,dy);
-      if(d<6){G.people++;if(v.loot){gain(v.loot);floatTxt(0,-base.r-6,costStr(v.loot),'#ffd86a');}envoys.splice(i,1);syncHUD();}
+      const dx=GATE.x-v.x,dy=GATE.y-v.y,d=Math.hypot(dx,dy);
+      if(d<6){G.people++;if(v.loot){gain(v.loot);floatTxt(0,-FORT-6,costStr(v.loot),'#ffd86a');}envoys.splice(i,1);syncHUD();}
       else{v.x+=dx/d*spd*dt;v.y+=dy/d*spd*dt;}
     }
   }
 }
 function updateCrates(dt){
+  if(phase!=='wave')return;            // caches don't decay during prep — collect them calmly
   for(let i=crates.length-1;i>=0;i--){const c=crates[i];if(c.claimed)continue;c.life-=dt;if(c.life<=0)crates.splice(i,1);}
 }
 
@@ -272,23 +278,46 @@ const ground=document.createElement('canvas');ground.width=ground.height=1024;
 function drawGround(){const gw=ARENA*3.4;ctx.drawImage(ground,SX(-gw/2),SY(-gw/2),gw*ZOOM,gw*ZOOM*TILT);}
 function shadow(x,y,rw,a){ctx.fillStyle=`rgba(6,4,2,${a})`;ctx.beginPath();ctx.ellipse(SX(x),SY(y),rw*ZOOM,rw*ZOOM*TILT*0.6,0,0,7);ctx.fill();}
 
-function drawBase(t){const A=AGES[G.age],x=SX(0),gy=SY(0),R=base.r*ZOOM;
-  shadow(0,2,base.r*1.25,0.4);
-  // outer defensive ring
-  ctx.strokeStyle=A.ring;ctx.lineWidth=Math.max(3,6*ZOOM*0.4);
-  ctx.beginPath();ctx.ellipse(x,gy,(base.r+15)*ZOOM,(base.r+15)*ZOOM*TILT,0,0,7);ctx.stroke();
-  // palisade / wall stakes around ring
-  const n=28;for(let i=0;i<n;i++){const a=i/n*TAU,rx=Math.cos(a)*(base.r+15),ry=Math.sin(a)*(base.r+15)*0.92;const px=SX(rx),py=SY(ry);ctx.fillStyle=i%2?A.ring:'#4a3826';ctx.beginPath();ctx.ellipse(px,py,3.2*ZOOM*0.5,3.2*ZOOM*0.5,0,0,7);ctx.fill();}
-  // keep mound
-  const kg=ctx.createRadialGradient(x-R*0.4,gy-R*0.5,R*0.1,x,gy,R*1.3);kg.addColorStop(0,A.keep);kg.addColorStop(1,'#352616');ctx.fillStyle=kg;ctx.beginPath();ctx.ellipse(x,gy,R,R*0.92,0,0,7);ctx.fill();
-  // keep tower
-  const th=R*1.5;ctx.fillStyle=A.keep;ctx.fillRect(x-R*0.5,gy-th,R,th);
-  ctx.fillStyle='rgba(0,0,0,0.25)';ctx.fillRect(x-R*0.5,gy-th,R*0.3,th);
-  // battlements
-  for(let i=0;i<3;i++)ctx.fillRect(x-R*0.5+i*R*0.4,gy-th-R*0.18,R*0.24,R*0.18);
-  // banner
-  ctx.fillStyle=A.flag;ctx.beginPath();ctx.moveTo(x,gy-th-R*0.18);ctx.lineTo(x,gy-th-R*1.0);ctx.lineTo(x+R*0.7,gy-th-R*0.82);ctx.lineTo(x,gy-th-R*0.66);ctx.closePath();ctx.fill();
-  ctx.strokeStyle='#2a1c0e';ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(x,gy-th-R*0.18);ctx.lineTo(x,gy-th-R*1.05);ctx.stroke();
+// fill a world-space rectangle (centered cx,cy; half-extents hw,hh)
+function rectW(cx,cy,hw,hh,style){ctx.fillStyle=style;ctx.fillRect(SX(cx-hw),SY(cy-hh),2*hw*ZOOM,2*hh*ZOOM*TILT);}
+function gradWV(cx,cy,hh,c1,c2){const y=SY(cy-hh),h=2*hh*ZOOM*TILT;const g=ctx.createLinearGradient(0,y,0,y+h);g.addColorStop(0,c1);g.addColorStop(1,c2);return g;}
+const STONE_T='#9a9385',STONE_M='#6f675a',STONE_D='#4a443a';
+function merlon(cx,cy){const s=3.0;rectW(cx,cy,s,s,gradWV(cx,cy,s,'#8d8678','#5c5448'));}
+function drawFort(t){const A=AGES[G.age],F=FORT,WT=9;
+  // ground shadow
+  ctx.fillStyle='rgba(0,0,0,0.24)';ctx.beginPath();ctx.ellipse(SX(0),SY(F*0.45),(F+14)*ZOOM,(F+14)*ZOOM*TILT,0,0,7);ctx.fill();
+  // courtyard
+  rectW(0,0,F-WT,F-WT,gradWV(0,0,F-WT,'#6c5c45','#52442f'));
+  ctx.strokeStyle='rgba(0,0,0,0.12)';ctx.lineWidth=1;
+  for(let i=-2;i<=2;i++){const g=i/2*(F-WT);ctx.beginPath();ctx.moveTo(SX(g),SY(-(F-WT)));ctx.lineTo(SX(g),SY(F-WT));ctx.stroke();ctx.beginPath();ctx.moveTo(SX(-(F-WT)),SY(g));ctx.lineTo(SX(F-WT),SY(g));ctx.stroke();}
+  // 4 rampart wall bands (south darker = nearer the camera)
+  rectW(0,-F+WT/2,F,WT/2,gradWV(0,-F+WT/2,WT/2,STONE_T,STONE_M)); // N
+  rectW(-F+WT/2,0,WT/2,F,gradWV(0,0,F,STONE_T,STONE_M));          // W
+  rectW( F-WT/2,0,WT/2,F,gradWV(0,0,F,STONE_T,STONE_M));          // E
+  rectW(0, F-WT/2,F,WT/2,gradWV(0, F-WT/2,WT/2,STONE_M,STONE_D)); // S
+  // mortar courses
+  ctx.strokeStyle='rgba(0,0,0,0.16)';ctx.lineWidth=1;
+  ctx.beginPath();ctx.moveTo(SX(-F),SY(-F+WT));ctx.lineTo(SX(F),SY(-F+WT));ctx.moveTo(SX(-F),SY(F-WT));ctx.lineTo(SX(F),SY(F-WT));ctx.moveTo(SX(-F+WT),SY(-F));ctx.lineTo(SX(-F+WT),SY(F));ctx.moveTo(SX(F-WT),SY(-F));ctx.lineTo(SX(F-WT),SY(F));ctx.stroke();
+  // crenellations along the outer rim
+  const n=9;for(let i=0;i<n;i++){const f=-F+(i+0.5)/n*2*F;merlon(f,-F);if(Math.abs(f)>10)merlon(f,F);merlon(-F,f);merlon(F,f);}
+  // south gate (wooden doors, gap in the merlon line)
+  rectW(0,F-WT/2,7,WT/2,'#3a2614');
+  ctx.strokeStyle='#7a5530';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(SX(0),SY(F-WT));ctx.lineTo(SX(0),SY(F));ctx.stroke();
+  rectW(0,F,1.6,1.6,'#caa14a'); // gate keystone
+  // corner bastions
+  for(const c of [[-1,-1],[1,-1],[1,1],[-1,1]]){const X=c[0]*F,Y=c[1]*F,TR=11;
+    ctx.fillStyle='rgba(0,0,0,0.22)';ctx.beginPath();ctx.ellipse(SX(X),SY(Y+3),TR*1.25*ZOOM,TR*1.25*ZOOM*TILT,0,0,7);ctx.fill();
+    rectW(X,Y,TR,TR,gradWV(X,Y,TR,'#a59d8f','#574f44'));
+    for(let i=0;i<3;i++){const f=-TR+(i+0.5)/3*2*TR;merlon(X+f,Y-TR);merlon(X+f,Y+TR);merlon(X-TR,Y+f);merlon(X+TR,Y+f);}
+    ctx.fillStyle=A.flag;ctx.beginPath();ctx.arc(SX(X),SY(Y),TR*0.4*ZOOM,0,7);ctx.fill();
+  }
+  // central keep (raised, with banner)
+  const KR=14;ctx.fillStyle='rgba(0,0,0,0.28)';ctx.beginPath();ctx.ellipse(SX(0),SY(4),KR*1.35*ZOOM,KR*1.35*ZOOM*TILT,0,0,7);ctx.fill();
+  rectW(0,0,KR,KR,gradWV(0,0,KR,'#b0a692','#5e564a'));
+  for(let i=0;i<4;i++){const f=-KR+(i+0.5)/4*2*KR;merlon(f,-KR);merlon(f,KR);merlon(-KR,f);merlon(KR,f);}
+  rectW(0,-1,KR*0.5,KR*0.5,gradWV(0,-1,KR*0.5,'#c3b89f','#6b6253'));
+  const px=SX(0),py=SY(-KR*0.5),fp=22*ZOOM*0.6;ctx.strokeStyle='#2a1c0e';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(px,py);ctx.lineTo(px,py-fp);ctx.stroke();
+  ctx.fillStyle=A.flag;ctx.beginPath();ctx.moveTo(px,py-fp);ctx.lineTo(px+13*ZOOM*0.6,py-fp+5*ZOOM*0.6);ctx.lineTo(px,py-fp+11*ZOOM*0.6);ctx.closePath();ctx.fill();
 }
 function drawSlot(s,t){const x=SX(s.x),gy=SY(s.y);
   if(!s.w){ // empty mount — subtle ring, brighter when affordable build exists
@@ -354,7 +383,7 @@ function render(t){
   drawGround();
   // painter-sort everything by world y
   const list=[];
-  list.push({y:-999,fn:()=>drawBase(t)});
+  list.push({y:-999,fn:()=>drawFort(t)});
   for(const s of SLOTS)list.push({y:s.y,fn:()=>drawSlot(s,t)});
   for(const c of crates)list.push({y:c.y,fn:()=>drawCrate(c,t)});
   for(const v of envoys)list.push({y:v.y,fn:()=>drawEnvoy(v,t)});
@@ -384,7 +413,11 @@ function syncHUD(){
   else{document.getElementById('cAdvance').textContent='MAX';ab.disabled=true;ab.classList.remove('flash');}
   document.getElementById('bRecruit').disabled=!afford(G.recruitCost);
   document.getElementById('bRepair').disabled=!afford(G.repairCost)||base.hp>=base.max;
+  const st=document.getElementById('status'),bw=document.getElementById('beginWave');
+  if(phase==='prep'){st.textContent='⏳ PREPARE · '+mmss(prepT);st.classList.remove('wave');bw.classList.remove('hidden');}
+  else{st.textContent='⚔ WAVE '+G.wave+' · '+Math.max(0,(toSpawn-spawned)+enemies.length)+' left';st.classList.add('wave');bw.classList.add('hidden');}
 }
+function mmss(s){s=Math.max(0,Math.ceil(s));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');}
 let _lastPop={px:0,py:0};
 const pop=document.getElementById('pop');
 function closePop(){pop.style.display='none';pop.dataset.slot='';}
@@ -423,6 +456,7 @@ cv.addEventListener('pointerup',e=>{if(down&&!moved)tap(e.clientX,e.clientY);dow
 document.getElementById('bRecruit').onclick=recruit;
 document.getElementById('bRepair').onclick=repair;
 document.getElementById('bAdvance').onclick=advanceAge;
+document.getElementById('beginWave').onclick=()=>{if(phase==='prep')startWave();};
 document.getElementById('restart').onclick=()=>location.reload();
 
 //----- toast / banner / gameover -----
@@ -443,8 +477,8 @@ resize();window.addEventListener('resize',resize);
 SLOTS[0].w={type:'rock',lvl:0,cd:0,aim:SLOTS[0].a};  // start with one defense
 SLOTS[4].w={type:'rock',lvl:0,cd:0,aim:SLOTS[4].a};
 syncHUD();
-if(new URLSearchParams(location.search).has('test')){G.wave=6;G.res={p:300,s:300,t:200};for(let i=0;i<10;i++)spawnEnemy(false);spawnEnemy(true);enemies.forEach(e=>{const a=rng()*TAU,d=base.r+12+rng()*70;e.x=Math.cos(a)*d;e.y=Math.sin(a)*d;});add(crates,{x:60,y:-40,loot:{p:9,s:6,t:3},life:11,max:13,boss:false,claimed:false,bob:0});add(crates,{x:-70,y:50,loot:{p:80,s:55,t:30},life:18,max:22,boss:true,claimed:false,bob:1});add(envoys,{x:20,y:base.r,tx:60,ty:-40,crate:crates[0],state:'out',hp:22,max:30,carry:false,wob:0});}
-function bootDone(){const l=document.getElementById('load');l.style.opacity='0';setTimeout(()=>l.style.display='none',500);banner('WAVE 1','defend the Bulwark');requestAnimationFrame(loop);}
+if(new URLSearchParams(location.search).has('test')){G.wave=6;G.res={p:300,s:300,t:200};phase='wave';toSpawn=11;spawned=11;for(let i=0;i<10;i++)spawnEnemy(false);spawnEnemy(true);enemies.forEach(e=>{const a=rng()*TAU,d=FORT+8+rng()*60;e.x=Math.cos(a)*d;e.y=Math.sin(a)*d;});add(crates,{x:60,y:-40,loot:{p:9,s:6,t:3},life:11,max:13,boss:false,claimed:false,bob:0});add(crates,{x:-70,y:50,loot:{p:80,s:55,t:30},life:18,max:22,boss:true,claimed:false,bob:1});add(envoys,{x:20,y:base.r,tx:60,ty:-40,crate:crates[0],state:'out',hp:22,max:30,carry:false,wob:0});}
+function bootDone(){const l=document.getElementById('load');l.style.opacity='0';setTimeout(()=>l.style.display='none',500);banner('PREPARE','build defenses · then Begin Wave');requestAnimationFrame(loop);}
 setTimeout(bootDone,400);
 window.__ready=true;
 </script>
